@@ -1,6 +1,7 @@
 from langgraph.prebuilt import tools_condition, ToolNode
 from langchain_core.tools import tool
 from langchain_community.tools import DuckDuckGoSearchRun
+from langchain_community.utilities import DuckDuckGoSearchAPIWrapper
 from langchain_groq import ChatGroq
 from dotenv import load_dotenv
 from rag_tool import rag_tool_func
@@ -37,11 +38,19 @@ def calculator(a : float, b : float, operation : str) -> dict:
         return {"result" : (a / b)}
     return {"error" : "invalid operation to perform"}
 
-ducksearch = DuckDuckGoSearchRun()
+# The default region "wt-wt" makes the underlying ddgs library build
+# https://wt.wikipedia.org, which does not exist. A real region gives a real
+# Wikipedia language subdomain (e.g. in-en -> en.wikipedia.org).
+ducksearch = DuckDuckGoSearchRun(
+    api_wrapper=DuckDuckGoSearchAPIWrapper(region="in-en")
+)
 
 
 toollist = [calculator, ducksearch, rag_tool_func]
 
 llm_with_tools = llm.bind_tools(toollist)
 
-tool_node = ToolNode(toollist)
+# Without this, any tool exception (search timeout, rate limit, DNS) aborts the
+# whole request with a 500. With it, the error goes back to the LLM as a
+# ToolMessage so it can answer or apologise instead of the chat dying.
+tool_node = ToolNode(toollist, handle_tool_errors=(Exception,))

@@ -3,11 +3,10 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from langchain_core.messages import HumanMessage
-from main import llm
 from schema import WorkflowState
 
 
-def summarise_stlm(state: WokflowState):
+def summarise_stlm(state: WorkflowState):
     """
     Summarize conversation messages when they exceed a threshold.
     
@@ -18,6 +17,10 @@ def summarise_stlm(state: WokflowState):
     4. The summary message is added once; on next turn, message count
        resets because summary replaces old messages
     """
+    # Imported here (not at module level) to avoid a circular import:
+    # main imports this module, and main defines `llm` after that import.
+    from main import llm
+
     messages = state["messages"]
     summary = state.get("summary", "")
     

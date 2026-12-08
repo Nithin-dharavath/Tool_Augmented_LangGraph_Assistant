@@ -8,6 +8,7 @@ from langgraph.prebuilt import tools_condition
 
 from langchain_groq import ChatGroq
 from langchain_core.messages.utils import trim_messages, count_tokens_approximately
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_core.messages import HumanMessage, AIMessage
 
 from schema import WorkflowState, ChatRequest
@@ -39,7 +40,13 @@ def generate_thread_id():
     return str(uuid.uuid4())
 
 
-def chatbot_func(state: WokflowState):
+# langchain_core's built-in fallback splitter only breaks on newlines, so a
+# single-line search/tool result cannot be shortened to fit the token budget.
+# Supplying a real splitter lets allow_partial=True actually truncate it.
+_TOOL_TEXT_SPLITTER = RecursiveCharacterTextSplitter(chunk_size=2000, chunk_overlap=0)
+
+
+def chatbot_func(state: WorkflowState):
     """Give the answer to human message or use the tools if needed"""
     # Step 1: First, try to summarize if needed (only when messages > 10 and no summary exists)
     # This function returns state update; LangGraph will merge it
@@ -55,20 +62,25 @@ def chatbot_func(state: WokflowState):
     
     # Step 4: Trim messages to keep within token limits (keep last N tokens)
     # This trims the full message list (including the summary message if present)
+    # max_tokens=200 was smaller than a single search/tool result, and without
+    # allow_partial the trimmer drops whole messages -> empty list -> Groq 400.
     trim__messages = trim_messages(
         all_messages,
-        strategy = "last",
-        count_tokens = count_tokens_approximately,
-        max_tokens = 200 
+        strategy="last",
+        token_counter=count_tokens_approximately,
+        max_tokens=6000,
+        allow_partial=True,
+        text_splitter=_TOOL_TEXT_SPLITTER.split_text,
     )
-    
+
     # Step 5: Prepare combined context for LLM
     # If we have a summary, prepend it as context before the trimmed messages
     # This way the LLM has both the summary context AND recent conversation
-    combined_messages = trim__messages
+    # A request with zero messages is invalid, so never let the trim go empty.
+    combined_messages = trim__messages or all_messages[-1:]
     if new_summary:
-        # Prepend summary as a context message; trim_messages already kept it if within 200 tokens
-        combined_messages = [HumanMessage(content=f"Summary of conversation so far: {new_summary}")] + trim__messages
+        # Prepend summary as a context message; trim_messages already kept it if within the budget
+        combined_messages = [HumanMessage(content=f"Summary of conversation so far: {new_summary}")] + combined_messages
     
     # Step 6: Invoke the LLM with combined context (trimmed messages + summary)
     response = llm_with_tools.invoke(combined_messages)
@@ -87,7 +99,7 @@ def retrive_all_threads():
     return list(all_threads)
 
 
-graph = StateGraph(WokflowState)
+graph = StateGraph(WorkflowState)
 graph.add_node("chat_bot", chatbot_func)
 graph.add_node("tools", tool_node)
 

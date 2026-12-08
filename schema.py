@@ -1,5 +1,6 @@
 from pydantic import BaseModel
 from typing import TypedDict, Annotated, Optional
+from langgraph.graph.message import add_messages
 
 class WorkflowState(TypedDict):
     messages: Annotated[list, add_messages]

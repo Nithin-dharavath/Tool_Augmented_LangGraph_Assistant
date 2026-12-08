@@ -59,31 +59,70 @@ add_thread(st.session_state["thread_id"])
 
 
 # ---------------- Sidebar ----------------
+def thread_label(thread_id):
+    """Readable label: first 8 chars for UUIDs, the name itself otherwise."""
+    thread_id = str(thread_id)
+    try:
+        uuid.UUID(thread_id)
+    except (ValueError, AttributeError, TypeError):
+        return thread_id
+    return thread_id[:8] + "…"
+
+
+def refresh_threads():
+    """Re-read the conversation list from the backend's checkpointer."""
+    try:
+        threads = retrive_all_threads() or []
+    except Exception:  # noqa: BLE001
+        threads = st.session_state["thread_history"]
+    st.session_state["thread_history"] = threads
+    add_thread(st.session_state["thread_id"])
+
+
 with st.sidebar:
-    st.header("⚙️ Settings")
-    backend_url = st.text_input(
-        "Backend URL",
-        value=st.session_state["backend_url"],
-        help="URL where the FastAPI backend is running.",
-    )
-    st.session_state["backend_url"] = backend_url
+    if st.button("➕ New chat", use_container_width=True, type="primary"):
+        reset_chat()
+
+    heading_col, refresh_col = st.columns([4, 1], vertical_alignment="center")
+    heading_col.markdown("#### 💬 My Conversations")
+    if refresh_col.button("🔄", help="Refresh conversation list", use_container_width=True):
+        refresh_threads()
+        st.rerun()
+
+    threads = list(st.session_state["thread_history"])[::-1]
+    if not threads:
+        st.caption("No conversations yet — start one above.")
+
+    for thread in threads:
+        is_active = thread == st.session_state["thread_id"]
+        if st.button(
+            ("● " if is_active else "") + thread_label(thread),
+            key=f"open_thread_{thread}",
+            help=str(thread),
+            use_container_width=True,
+            type="primary" if is_active else "secondary",
+        ):
+            st.session_state["thread_id"] = thread
+            st.session_state["messages"] = load_chat(
+                thread, st.session_state["backend_url"]
+            )
+            st.rerun()
 
     st.divider()
-    st.caption("Start the backend with:\n\n`uvicorn main:app --reload --port 8080`")
 
     if st.button("🗑️ Clear chat", use_container_width=True):
         st.session_state.messages = []
         st.rerun()
 
-st.sidebar.button("New chat", on_click=reset_chat)
-
-st.sidebar.header("My Conversations")
-
-for thread in list(st.session_state["thread_history"])[::-1]:
-    if st.sidebar.button(str(thread)):
-        st.session_state["thread_id"] = thread
-        st.session_state["messages"] = load_chat(thread, st.session_state["backend_url"])
-        st.rerun()
+    with st.expander("⚙️ Settings"):
+        backend_url = st.text_input(
+            "Backend URL",
+            value=st.session_state["backend_url"],
+            help="URL where the FastAPI backend is running.",
+        )
+        st.session_state["backend_url"] = backend_url
+        st.caption("Start the backend with:")
+        st.code("uvicorn main:app --reload --port 8080", language="bash")
 
 
 # ---------------- Tool Approval ----------------
